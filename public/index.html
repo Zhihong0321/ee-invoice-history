@@ -1288,6 +1288,56 @@
     .diff-arrow { color: #CBD5E1; }
     .diff-after { color: #047857; word-break: break-word; font-family: 'JetBrains Mono', monospace; }
 
+    /* INVOICE › History: search box, result list, per-invoice facts */
+    .inv-search { margin-bottom: 16px; }
+    .inv-search input {
+      width: 100%;
+      max-width: 520px;
+      padding: 10px 14px;
+      border-radius: 12px;
+      border: 1px solid rgba(226,232,240,0.95);
+      background: #FFFFFF;
+      font-family: inherit;
+      font-size: 14px;
+      color: #0B1524;
+      box-shadow: inset 0 1px 2px rgba(15,23,42,0.06);
+      outline: none;
+    }
+    .inv-search input:focus { border-color: #94A3B8; }
+    .inv-list { display: flex; flex-direction: column; gap: 8px; }
+    .inv-result {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      width: 100%;
+      padding: 12px 14px;
+      text-align: left;
+      background: #FFFFFF;
+      border: 1px solid rgba(226,232,240,0.95);
+      border-radius: 14px;
+      font-family: inherit;
+      color: inherit;
+      cursor: pointer;
+      box-shadow: 0 1px 2px rgba(15,23,42,0.05);
+      transition: box-shadow 0.15s, transform 0.15s;
+    }
+    .inv-result:hover {
+      box-shadow: 0 4px 12px rgba(15,23,42,0.08);
+      transform: translateY(-1px);
+    }
+    .inv-result-main { flex: 1; min-width: 0; }
+    .inv-result-title {
+      font-size: 14px;
+      font-weight: 650;
+      color: #0B1524;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
+    }
+    .inv-result-go { color: #CBD5E1; font-size: 20px; }
+    .inv-more { align-self: center; margin-top: 8px; }
+    .inv-facts { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 16px; }
+
     /* SEDA: cycle-time strip */
     .stat-strip {
       display: grid;
@@ -2465,6 +2515,7 @@
       </div>
       <div class="submenu" data-dept="invoice">
         <div class="submenu-item" data-route="invoice/activity">Invoice Activity</div>
+        <div class="submenu-item" data-route="invoice/history">Invoice History</div>
       </div>
     </div>
 
@@ -2731,6 +2782,8 @@
         loadReferralActivity();
       } else if (route === 'invoice/activity') {
         loadInvoiceActivity();
+      } else if (route === 'invoice/history') {
+        loadInvoiceHistoryPage();
       } else if (route === 'seda/activity') {
         setHeader('SEDA Activity', 'Registrations, documents and admin status — one combined log');
         loadSedaActivity();
@@ -2958,6 +3011,212 @@
       if (invoiceMode === 'edit') return loadInvoiceEdit(opts);
       if (invoiceMode === 'view') return loadInvoiceView(opts);
       return loadInvoiceAll(opts);
+    }
+
+    /* ---------- INVOICE › History ----------
+       Search invoices by customer name (or invoice number), open one, and read
+       its full audit trail. Results come from GET /api/invoices, the trail from
+       GET /api/invoices/:invoiceId/detail. */
+
+    const INV_HISTORY_ICONS = {
+      created: '➕', updated: '✏️', deleted: '🗑', viewed: '👀',
+      session: '⏹', click: '👆', payment: '💰', other: '•'
+    };
+
+    let invHistoryQuery = '';
+    let invHistoryPage = 1;
+    let invHistoryRows = [];
+    let invHistoryHasMore = false;
+    let invHistorySelected = null;
+    let invHistoryRequest = 0;      // bumped per request; stale responses are dropped
+    let invHistorySearchTimer = null;
+
+    const INV_HISTORY_DESC = 'Search by customer name or invoice number, then open an invoice to see everything that happened to it';
+
+    function loadInvoiceHistoryPage() {
+      setHeader('Invoice History', INV_HISTORY_DESC);
+      document.getElementById('filters').innerHTML = `
+        <div class="inv-search">
+          <input type="search" id="inv-search-input" autocomplete="off"
+                 placeholder="Search customer name or invoice number…"
+                 value="${escapeHtml(invHistoryQuery)}">
+        </div>
+      `;
+
+      const input = document.getElementById('inv-search-input');
+      input.addEventListener('input', () => {
+        clearTimeout(invHistorySearchTimer);
+        invHistorySearchTimer = setTimeout(() => {
+          invHistoryQuery = input.value.trim();
+          invHistorySelected = null;
+          setHeader('Invoice History', INV_HISTORY_DESC);
+          loadInvoiceHistoryList();
+        }, 300);
+      });
+
+      if (invHistorySelected !== null) return loadInvoiceHistoryDetail(invHistorySelected);
+      return loadInvoiceHistoryList();
+    }
+
+    async function loadInvoiceHistoryList({ append = false } = {}) {
+      if (!append) {
+        invHistoryRows = [];
+        invHistoryPage = 1;
+        setLoading('Searching invoices...');
+      }
+
+      const reqId = ++invHistoryRequest;
+      try {
+        const params = new URLSearchParams({ search: invHistoryQuery, page: String(invHistoryPage) });
+        const res = await fetch(`/api/invoices?${params}`);
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+        if (reqId !== invHistoryRequest) return;
+
+        invHistoryRows = invHistoryRows.concat(data.data.rows);
+        invHistoryHasMore = data.data.hasMore;
+        renderInvoiceHistoryList();
+      } catch (err) {
+        if (reqId === invHistoryRequest) renderError(document.getElementById('feed'), err);
+      }
+    }
+
+    function renderInvoiceHistoryList() {
+      const feed = document.getElementById('feed');
+      if (invHistoryRows.length === 0) {
+        renderEmpty(feed, '🔎',
+          invHistoryQuery ? 'No invoices match' : 'No invoices yet',
+          invHistoryQuery
+            ? `Nothing matches "${escapeHtml(invHistoryQuery)}". Try part of the customer name or the invoice number.`
+            : 'Invoices will appear here once they have activity.');
+        return;
+      }
+
+      feed.className = 'inv-list';
+      feed.innerHTML = invHistoryRows.map(invoiceResultHtml).join('') + (invHistoryHasMore
+        ? '<button class="filter-chip inv-more" id="inv-more">Load more</button>'
+        : '');
+
+      feed.querySelectorAll('[data-invoice-id]').forEach(el => {
+        el.addEventListener('click', () => {
+          invHistorySelected = Number(el.getAttribute('data-invoice-id'));
+          loadInvoiceHistoryDetail(invHistorySelected);
+        });
+      });
+
+      const more = document.getElementById('inv-more');
+      if (more) {
+        more.addEventListener('click', () => {
+          invHistoryPage += 1;
+          loadInvoiceHistoryList({ append: true });
+        });
+      }
+    }
+
+    function invoiceResultHtml(inv) {
+      const eventCount = `${inv.event_count} event${inv.event_count === 1 ? '' : 's'}`;
+      return `
+        <button class="inv-result" data-invoice-id="${inv.invoice_id}">
+          <div class="inv-result-main">
+            <div class="inv-result-title">
+              ${escapeHtml(inv.invoice_number)}${inv.customer_name ? ' · ' + escapeHtml(inv.customer_name) : ' · No customer'}
+            </div>
+            <div class="activity-meta">
+              ${inv.status ? `<span class="tag">${escapeHtml(inv.status)}</span>` : ''}
+              ${inv.total_amount !== null ? `<span>${money(inv.total_amount)}</span>` : ''}
+              <span>${eventCount}</span>
+              ${inv.last_activity ? `<span>⏱ ${formatTime(inv.last_activity)}</span>` : ''}
+            </div>
+          </div>
+          <span class="inv-result-go">›</span>
+        </button>
+      `;
+    }
+
+    async function loadInvoiceHistoryDetail(invoiceId) {
+      const reqId = ++invHistoryRequest;
+      setLoading('Loading invoice history...');
+      try {
+        const res = await fetch(`/api/invoices/${encodeURIComponent(invoiceId)}/detail`);
+        const data = await res.json();
+        if (!data.ok) throw new Error(data.error);
+        if (reqId !== invHistoryRequest) return;
+        renderInvoiceHistoryDetail(data.data);
+      } catch (err) {
+        if (reqId === invHistoryRequest) renderError(document.getElementById('feed'), err);
+      }
+    }
+
+    function renderInvoiceHistoryDetail({ invoice, rows }) {
+      const feed = document.getElementById('feed');
+      const title = invoice.customer_name
+        ? `${invoice.invoice_number} · ${invoice.customer_name}`
+        : invoice.invoice_number;
+
+      setHeader(title, `${rows.length} recorded event${rows.length === 1 ? '' : 's'} · newest first`,
+        '<button class="header-link-btn" id="inv-back">← Back to results</button>');
+      document.getElementById('inv-back').addEventListener('click', () => {
+        invHistorySelected = null;
+        loadInvoiceHistoryPage();
+      });
+
+      const facts = `
+        <div class="inv-facts">
+          ${chip('Status', invoice.status)}
+          ${invoice.total_amount !== null ? chip('Total', money(invoice.total_amount), true) : ''}
+          ${invoice.paid_amount !== null ? chip('Paid', money(invoice.paid_amount)) : ''}
+          ${invoice.balance_due !== null ? chip('Balance', money(invoice.balance_due)) : ''}
+          ${chip('Phone', invoice.customer_phone)}
+          ${invoice.created_at ? chip('Created', new Date(invoice.created_at).toLocaleDateString('en-GB')) : ''}
+        </div>
+      `;
+
+      if (rows.length === 0) {
+        feed.className = 'inv-detail';
+        feed.innerHTML = facts + '<div class="empty-state"><h3>No history yet</h3><p>This invoice has no recorded events.</p></div>';
+        return;
+      }
+
+      feed.className = 'inv-detail';
+      feed.innerHTML = facts + `<div class="timeline">${renderTimeline(rows.map(row => ({
+        occurredAt: row.edited_at,
+        html: invoiceHistoryCardHtml(row)
+      })))}</div>`;
+    }
+
+    function invoiceHistoryCardHtml(row) {
+      const icon = INV_HISTORY_ICONS[row.category] || INV_HISTORY_ICONS.other;
+      const changes = row.changes.length ? `
+        <div class="diff-list">
+          ${row.changes.map(c => `
+            <div class="diff-line">
+              <span class="diff-field">${escapeHtml(c.field)}</span>
+              ${c.before !== null ? `<span class="diff-before">${escapeHtml(c.before)}</span><span class="diff-arrow">→</span>` : ''}
+              <span class="diff-after">${escapeHtml(c.after)}</span>
+            </div>
+          `).join('')}
+        </div>
+      ` : '';
+
+      return `
+        <div class="activity-item">
+          <div class="activity-row">
+            <div class="activity-icon">${icon}</div>
+            <div class="activity-body">
+              <div class="activity-title">
+                <span class="tag">${escapeHtml(row.action_label)}</span>
+                ${escapeHtml(row.summary)}
+              </div>
+              ${changes}
+              <div class="activity-meta">
+                <span>👤 ${escapeHtml(row.actor.name)}${row.actor.role ? ' · ' + escapeHtml(row.actor.role) : ''}</span>
+                ${row.actor.phone ? `<span>📞 ${escapeHtml(row.actor.phone)}</span>` : ''}
+                <span>🏷 ${escapeHtml(row.entity_type.replace(/_/g, ' '))}</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      `;
     }
 
     /* ---------- Timeline scaffolding ---------- */

@@ -6313,9 +6313,12 @@
     /* ---------- WAREHOUSE › Stock Demand ----------
        Live: every invoice that carries a payment, traced to the hardware it
        commits us to. Two groups the warehouse actually acts on:
-         Group 1 — under 59% paid AND SEDA not approved  -> don't reserve
-         Group 2 — 59%+ paid AND SEDA approved           -> reserve
-       Everything else lands in "Unmatched" so no invoice silently vanishes. */
+         Soft  — under 75% paid AND SEDA not approved    -> don't reserve
+         Hard  — 59% to under 75% paid AND SEDA approved -> reserve
+         Other — 75%+ paid AND SEDA not approved
+       Everything else lands in "Unmatched" so no invoice silently vanishes.
+       Settled (fully paid) and deleted invoices are shown in their own
+       groups at the bottom and are not counted as demand. */
 
     function warehouseTallyHtml(label, rows, unit) {
       const total = rows.reduce((s, r) => s + r.qty, 0);
@@ -6351,7 +6354,11 @@
 
     function warehouseInvoiceHtml(inv) {
       const pct = inv.paidPct === null ? '—' : `${inv.paidPct}%`;
-      const pctCls = inv.paidPct === null ? '' : (inv.paidPct < 59 ? 'low' : 'high');
+      const pctCls = inv.paidPct === null ? '' : (inv.paidPct < 75 ? 'low' : 'high');
+      const flag = inv.deleted
+        ? '<span class="wh-seda">Deleted</span>'
+        : inv.settledReason ? `<span class="wh-seda approved">Settled · ${escapeHtml(inv.settledReason)}</span>`
+        : inv.unmatchedReason ? `<span class="wh-seda">${escapeHtml(inv.unmatchedReason)}</span>` : '';
       const parts = [
         ...inv.panels.map(p => `<span class="wh-part">☀ ${escapeHtml(p.model)} × ${p.qty}</span>`),
         ...inv.inverters.map(v => `<span class="wh-part">⚡ ${escapeHtml(v.model)} × ${v.qty}</span>`)
@@ -6364,6 +6371,7 @@
               <span class="wh-inv-no">${escapeHtml(inv.invoiceNumber)}</span>
               <span>${escapeHtml(inv.customerName || 'Unknown customer')}</span>
               ${warehouseSedaPill(inv.sedaStatus)}
+              ${flag}
             </div>
             <div class="wh-inv-sub">
               ${new Date(inv.invoiceDate).toLocaleDateString()}
@@ -6458,14 +6466,14 @@
                 ? Math.round(data.totals.paid / data.totals.amount * 1000) / 10 : 0}% of invoiced</div>
             </div>
             <div class="stat-tile">
-              <div class="stat-label">Panels to reserve <span class="stat-derived">group 2</span></div>
+              <div class="stat-label">Panels to reserve <span class="stat-derived">hard demand</span></div>
               <div class="stat-value">${g2.panelQty} <small>pcs</small></div>
-              <div class="stat-sub">59%+ paid and SEDA approved</div>
+              <div class="stat-sub">59% to under 75% paid and SEDA approved</div>
             </div>
             <div class="stat-tile">
-              <div class="stat-label">Inverters to reserve <span class="stat-derived">group 2</span></div>
+              <div class="stat-label">Inverters to reserve <span class="stat-derived">hard demand</span></div>
               <div class="stat-value">${g2.inverterQty} <small>units</small></div>
-              <div class="stat-sub">59%+ paid and SEDA approved</div>
+              <div class="stat-sub">59% to under 75% paid and SEDA approved</div>
             </div>
           </div>
         `;

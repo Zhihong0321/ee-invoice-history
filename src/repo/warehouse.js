@@ -8,14 +8,22 @@ const { pool } = require('../db');
  * The question this answers is "what hardware do I have to have on the shelf
  * right now?", split by how safe the job is:
  *
- *   Group 1 — paid < 59% AND SEDA not approved yet (null / Pending / Submitted)
- *             => soft demand, don't commit stock yet.
- *   Group 2 — paid >= 59% AND SEDA approved
- *             => hard demand, reserve the panels and inverters.
+ *   Soft  — paid < 75% AND SEDA not approved
+ *   Hard  — paid 59% to under 75% AND SEDA approved
+ *   Other — paid 75%+ AND SEDA not approved
  *
- * Anything that satisfies neither pair (e.g. fully paid but SEDA still
- * pending) lands in a third "Unmatched" group rather than being dropped —
+ * Anything that fits none of these (SEDA approved but under 59% or 75%+,
+ * or no invoice total) lands in a third "Unmatched" group rather than being dropped —
  * a warehouse view that silently loses invoices is worse than useless.
+ *
+ * Two kinds of invoice are NOT demand and are taken out of all three groups
+ * first, then shown in their own labelled groups (never dropped):
+ *   Settled — fully paid already (invoice.full_payment_date set, invoice
+ *             balance_due 0, or verified payments cover the total). The
+ *             legacy (pre-"INV-") invoices often hold only the deposit in
+ *             `payment` but carry balance_due 0 = settled in the old system,
+ *             which is why they used to inflate "soft demand".
+ *   Deleted — invoice.status 'deleted' / is_deleted / deleted_at.
  *
  * Data model (all Bubble-era text ids):
  *   invoice.linked_package            -> package.bubble_id
@@ -31,7 +39,8 @@ const { pool } = require('../db');
  * usable item rows.
  */
 
-const PAID_THRESHOLD = 0.59;
+const SOFT_MAX = 0.75;      // soft and other split here
+const HARD_MIN = 0.59;      // hard demand starts here (up to SOFT_MAX)
 
 const SEDA_APPROVED = new Set(['approved', 'approved by seda']);
 const SEDA_PENDING = new Set(['', 'pending', 'submitted', 'submission']);
@@ -88,6 +97,11 @@ async function loadInvoiceRows() {
                i.total_amount,
                i.linked_package,
                i.panel_qty       AS invoice_panel_qty,
+               i.status          AS invoice_status,
+               i.is_deleted,
+               i.deleted_at,
+               i.balance_due,
+               i.full_payment_date,
                c.name            AS customer_name,
                sr.seda_status,
                sr.system_size,
@@ -252,6 +266,17 @@ async function loadWarehouse() {
         const pct = totalAmount > 0 ? paid / totalAmount : null;
         const status = trimOrNull(row.seda_status);
 
+        const invoiceStatus = String(row.invoice_status || '').trim().toLowerCase();
+        const deleted = invoiceStatus === 'deleted' || row.is_deleted === true || !!row.deleted_at;
+
+        // Settled = already fully paid, so it is not stock demand any more.
+        let settledReason = null;
+        const balanceDue = row.balance_due === null || row.balance_due === undefined || row.balance_due === ''
+            ? null : Number(row.balance_due);
+        if (row.full_payment_date) settledReason = 'full payment date recorded';
+        else if (totalAmount > 0 && paid >= totalAmount - 0.01) settledReason = 'payments cover the total';
+        else if (Number.isFinite(balanceDue) && balanceDue <= 0.01) settledReason = 'invoice balance due is 0';
+
         return {
             id: row.id,
             bubbleId: row.bubble_id,
@@ -271,6 +296,11 @@ async function loadWarehouse() {
             packageType: pkg ? pkg.packageType : null,
             panels: pkg ? pkg.panels : [],
             inverters: pkg ? pkg.inverters : [],
+            invoiceStatus: trimOrNull(row.invoice_status),
+            fullPaymentDate: row.full_payment_date || null,
+            balanceDue: Number.isFinite(balanceDue) ? balanceDue : null,
+            settledReason,
+            deleted,
             _pct: pct,
         };
     });
@@ -278,13 +308,25 @@ async function loadWarehouse() {
     const group1 = [];
     const group2 = [];
     const other = [];
+    const unmatched = [];
+    const settled = [];
+    const deleted = [];
     for (const inv of invoices) {
-        const under = inv._pct !== null && inv._pct < PAID_THRESHOLD;
-        const over = inv._pct !== null && inv._pct >= PAID_THRESHOLD;
+        const pct = inv._pct;
+        const known = pct !== null;
+        const approved = inv.sedaBucket === 'approved';
         delete inv._pct;
-        if (under && inv.sedaBucket === 'pending') group1.push(inv);
-        else if (over && inv.sedaBucket === 'approved') group2.push(inv);
-        else other.push(inv);
+        if (inv.deleted) deleted.push(inv);
+        else if (inv.settledReason) settled.push(inv);
+        else if (known && !approved && pct < SOFT_MAX) group1.push(inv);
+        else if (known && approved && pct >= HARD_MIN && pct < SOFT_MAX) group2.push(inv);
+        else if (known && !approved && pct >= SOFT_MAX) other.push(inv);
+        else {
+            inv.unmatchedReason = !known ? 'no invoice total to measure paid %'
+                : pct < HARD_MIN ? 'SEDA approved but paid under 59%'
+                : 'SEDA approved and paid 75% or more (not fully settled)';
+            unmatched.push(inv);
+        }
     }
 
     const dates = invoices.map((i) => i.invoiceDate).filter(Boolean);
@@ -302,15 +344,25 @@ async function loadWarehouse() {
             paid: invoices.reduce((s, i) => s + i.paid, 0),
         },
         groups: [
-            buildGroup('group1', 'Group 1 — Soft demand',
-                'Paid under 59% and SEDA still Pending / Submitted / not registered. Do not commit stock.',
+            buildGroup('group1', 'Soft demand',
+                'Paid under 75% and SEDA not approved. Do not commit stock.',
                 group1),
-            buildGroup('group2', 'Group 2 — Hard demand',
-                'Paid 59% or more and SEDA Approved. Reserve these panels and inverters.',
+            buildGroup('group2', 'Hard demand',
+                'Paid 59% to under 75% and SEDA Approved. Reserve these panels and inverters.',
                 group2),
-            buildGroup('other', 'Unmatched',
-                'Neither rule fits — e.g. paid 59%+ but SEDA still pending, or under 59% but already approved.',
+            buildGroup('other', 'Other',
+                'Paid 75% or more but SEDA not approved yet.',
                 other),
+            buildGroup('unmatched', 'Unmatched',
+                'Fits none of the rules above: SEDA approved but paid under 59% or 75%+, or no invoice total.',
+                unmatched),
+            buildGroup('settled', 'Settled — fully paid (not demand)',
+                'Already fully paid: full payment date recorded, balance due 0, or payments cover the total. '
+                + 'Not counted in any demand group above.',
+                settled),
+            buildGroup('deleted', 'Deleted invoices (not demand)',
+                'Invoice is marked deleted. Shown for the record only; not counted in any demand group.',
+                deleted),
         ],
     };
 }

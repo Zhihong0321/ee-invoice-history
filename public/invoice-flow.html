@@ -126,7 +126,14 @@
     .invoices[hidden] { display: none; }
 
     .total-picked { font-size: 12px; color: #64748B; margin-top: 6px; line-height: 1.6; }
-    .stat-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+    .stat-strip { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-top: 12px; }
+    .money-row { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 10px; }
+    .money-box { background: rgba(238,242,247,0.75); border-radius: 12px; padding: 8px 12px; min-width: 0; }
+    .money-box .k { font-size: 11px; font-weight: 700; color: #64748B; }
+    .money-box .v { font-family: 'JetBrains Mono', monospace; font-size: 16px; font-weight: 700; margin-top: 2px; overflow-wrap: anywhere; }
+    .money-box.paid .v { color: #047857; }
+    .money-box.due .v { color: #B91C1C; }
+    .money-box .s { font-size: 10.5px; color: #94A3B8; margin-top: 1px; }
     .stat { background: #0B1524; color: #fff; border-radius: 16px; padding: 12px 14px; }
     .stat.light { background: rgba(238,242,247,0.85); color: #0B1524; }
     .stat-label { font-size: 11px; color: #94A3B8; font-weight: 700; }
@@ -157,7 +164,8 @@
       .grp-row { padding: 9px 10px; gap: 8px; }
       .grp-row label { flex-wrap: wrap; row-gap: 2px; gap: 4px 8px; }
       .grp-qty { gap: 10px; font-size: 12.5px; }
-      .stat-strip { gap: 8px; }
+      .stat-strip { gap: 8px; grid-template-columns: 1fr 1fr; }
+      .money-box .v { font-size: 14px; }
       .stat { padding: 10px; border-radius: 14px; }
       .stat-value { font-size: 19px; }
       .tallies { grid-template-columns: 1fr; }
@@ -345,6 +353,24 @@
     return Array.from(m.values()).sort((a, c) => c.qty - a.qty || a.model.localeCompare(c.model));
   }
   const sumQty = (rows) => rows.reduce((s, r) => s + r.qty, 0);
+  /* Received = verified payments. Unpaid = invoice total minus received,
+     never below 0 per invoice. */
+  function moneyOf(invoices) {
+    let total = 0, paid = 0, unpaid = 0;
+    for (const inv of invoices) {
+      const t = num(inv && inv.totalAmount), p = num(inv && inv.paid);
+      total += t; paid += p; unpaid += Math.max(0, t - p);
+    }
+    return { total, paid, unpaid };
+  }
+  function moneyRowHtml(invoices) {
+    const m = moneyOf(invoices);
+    const pct = m.total > 0 ? Math.round(m.paid / m.total * 1000) / 10 : 0;
+    return `<div class="money-row">
+      <div class="money-box paid"><div class="k">已收款</div><div class="v">${money(m.paid)}</div><div class="s">发票总额 ${money(m.total)} 的 ${pct}%</div></div>
+      <div class="money-box due"><div class="k">未付余额</div><div class="v">${money(m.unpaid)}</div><div class="s">发票总额 − 已收款</div></div>
+    </div>`;
+  }
   function qtyOf(invoices) {
     let panels = 0, inverters = 0;
     for (const inv of invoices) {
@@ -443,6 +469,7 @@
           <span class="pill">${q.panels} 片 · ${q.inverters} 台</span>
         </div>
         <div class="rule">${esc(typeof tier.rule === 'function' ? tier.rule() : tier.rule)}</div>
+        ${moneyRowHtml(invoices)}
         ${tier.key === 'hard' ? `<div class="limit">
           <label for="hardMax">付款上限 ≤</label>
           <input id="hardMax" data-hardmax type="number" min="50.1" max="${HARD_MAX_LIMIT}" step="0.1" inputmode="decimal" value="${state.hardMax}">
@@ -465,6 +492,7 @@
     return `
       <div class="card aside">
         <div class="tier-head"><span class="tier-title" style="font-size:15px">${esc(title)}</span><span class="pill">${invoices.length} 张</span></div>
+        ${invoices.length ? moneyRowHtml(invoices) : ''}
         <div class="rule">${esc(desc)}</div>
         ${invoices.length ? `<button class="toggle" type="button" data-open="list|${key}">${open ? '▾ 收起' : '▸ 展开'} ${invoices.length} 张发票</button>
           ${open ? `<div>${invoices.map(invHtml).join('')}</div>` : ''}` : ''}
@@ -499,7 +527,8 @@
           <div class="stat-strip">
             <div class="stat"><div class="stat-label">太阳能板</div><div class="stat-value">${pQty}<small>片</small></div></div>
             <div class="stat"><div class="stat-label">逆变器</div><div class="stat-value">${iQty}<small>台</small></div></div>
-            <div class="stat light"><div class="stat-label">已收款</div><div class="stat-value" style="font-size:16px">${money(picked.reduce((s, i) => s + num(i.paid), 0))}</div></div>
+            <div class="stat light"><div class="stat-label">已收款</div><div class="stat-value" style="font-size:16px;color:#047857">${money(moneyOf(picked).paid)}</div></div>
+            <div class="stat light"><div class="stat-label">未付余额</div><div class="stat-value" style="font-size:16px;color:#B91C1C">${money(moneyOf(picked).unpaid)}</div></div>
           </div>
           <div class="tallies" style="margin-top:12px">${tallyHtml('太阳能板', panels, '片')}${tallyHtml('逆变器', inverters, '台')}</div>
         </div>`;

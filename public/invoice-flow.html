@@ -57,6 +57,16 @@
       color: #64748B; cursor: pointer; padding: 8px 12px; min-height: 36px; touch-action: manipulation; white-space: nowrap;
     }
     .seg button.on { background: #fff; color: #0B1524; box-shadow: 0 1px 3px rgba(15,23,42,0.12); }
+    .limit { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 10px; padding: 10px 12px; border-radius: 12px; background: rgba(254,242,242,0.9); }
+    .limit label { font-size: 13px; font-weight: 700; color: #991B1B; }
+    .limit input {
+      width: 88px; height: 40px; padding: 0 10px; border-radius: 10px; border: 1px solid #FCA5A5; background: #fff;
+      font-family: 'JetBrains Mono', monospace; font-size: 16px; color: #0B1524; -webkit-appearance: none; appearance: none;
+    }
+    .limit input:focus { outline: 2px solid #FCA5A5; }
+    .limit .u { font-size: 13px; color: #64748B; }
+    .limit .h { font-size: 11.5px; color: #94A3B8; flex-basis: 100%; line-height: 1.5; }
+    .limit .h.warn { color: #B45309; font-weight: 600; }
     .check-all { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; min-height: 36px; user-select: none; }
 
     input[type=checkbox] { width: 20px; height: 20px; accent-color: #059669; flex-shrink: 0; cursor: pointer; }
@@ -168,8 +178,8 @@
         系统目前还没有记录<b>安装状态</b>（排程刚上线，尚未完全打通），所以本页按以下方式<b>推测</b>备货需求：
         <ul>
           <li>付款 100% + SEDA 已批准 = 已安装完毕（已结清的发票不计入）。</li>
-          <li>备货需求 = 付款 <b>75% 或以下</b>的所有发票。</li>
-          <li><b>硬需求</b>（较紧急）：付款 &gt; 50% 且 SEDA 已批准。</li>
+          <li>备货需求 = 付款 <b>75% 或以下</b>的所有发票（硬需求的付款上限可调整，最高 99%）。</li>
+          <li><b>硬需求</b>（较紧急）：付款 &gt; 50% 至 <b id="noteHardMax">75%</b>，且 SEDA 已批准。</li>
           <li><b>中需求</b>：付款 50% 或以下且 SEDA 已批准。</li>
           <li><b>软需求</b>：SEDA 未批准。</li>
         </ul>
@@ -201,11 +211,13 @@
        SEDA approved, paid <= 50%-> medium
        SEDA not approved         -> soft
      Every invoice lands in exactly one place; nothing is dropped. */
-  const MAX_DEMAND = 75;
-  const HARD_ABOVE = 50;
+  const MAX_DEMAND = 75;          // soft demand upper limit (fixed)
+  const HARD_ABOVE = 50;          // hard starts above this, medium is this or below
+  const HARD_MAX_DEFAULT = 75;    // hard upper limit, adjustable on the page
+  const HARD_MAX_LIMIT = 99;      // highest the hard upper limit may go
 
   const TIERS = [
-    { key: 'hard', name: '硬需求', en: 'Hard', rule: '付款 > 50% 至 75%，且 SEDA 已批准。较紧急。', sedaAge: true },
+    { key: 'hard', name: '硬需求', en: 'Hard', rule: () => `付款 > 50% 至 ${state.hardMax}%，且 SEDA 已批准。较紧急。`, sedaAge: true },
     { key: 'medium', name: '中需求', en: 'Medium', rule: '付款 50% 或以下，且 SEDA 已批准。', sedaAge: true },
     { key: 'soft', name: '软需求', en: 'Soft', rule: '付款 75% 或以下，且 SEDA 未批准。', sedaAge: false }
   ];
@@ -260,14 +272,23 @@
       if (saved && typeof saved === 'object') {
         if (saved.mode) for (const t of TIERS) if (saved.mode[t.key] === 'seda' && t.sedaAge) base.mode[t.key] = 'seda';
         if (Array.isArray(saved.checked)) base.checked = saved.checked.filter(x => typeof x === 'string');
-        return { mode: base.mode, checked: new Set(base.checked), open: new Set() };
+        return { mode: base.mode, checked: new Set(base.checked), open: new Set(), hardMax: fixHardMax(saved.hardMax).value, hardMaxNote: '' };
       }
     } catch (_) { /* bad saved state: start fresh */ }
     // First visit: hard demand ticked, since it is the urgent one.
-    return { mode: base.mode, checked: new Set(BUCKETS.map(b => `hard|pay|${b.key}`)), open: new Set() };
+    return { mode: base.mode, checked: new Set(BUCKETS.map(b => `hard|pay|${b.key}`)), open: new Set(), hardMax: HARD_MAX_DEFAULT, hardMaxNote: '' };
+  }
+  /* Bring any typed limit into 50.1–99 with one decimal. Never refuses:
+     a bad value is corrected and the note says what was used. */
+  function fixHardMax(raw) {
+    if (raw === null || raw === undefined || String(raw).trim() === '') return { value: HARD_MAX_DEFAULT, note: '' };
+    const n = Number(raw);
+    if (!Number.isFinite(n)) return { value: HARD_MAX_DEFAULT, note: `不是数字，已改用默认 ${HARD_MAX_DEFAULT}%。` };
+    const v = Math.round(Math.min(HARD_MAX_LIMIT, Math.max(50.1, n)) * 10) / 10;
+    return { value: v, note: v !== n ? `已更正为 ${v}%（可调 50.1% 至 ${HARD_MAX_LIMIT}%，一位小数）。` : '' };
   }
   function saveState() {
-    try { localStorage.setItem(STORE_KEY, JSON.stringify({ mode: state.mode, checked: Array.from(state.checked) })); } catch (_) {}
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ mode: state.mode, checked: Array.from(state.checked), hardMax: state.hardMax })); } catch (_) {}
   }
 
   function bucketOf(days) {
@@ -285,9 +306,12 @@
       if (inv.settledReason) { out.settled.push(inv); continue; }
       if (!hasNum(inv.paidPct)) { out.unknown.push(inv); continue; }
       const pct = num(inv.paidPct);
-      if (pct > MAX_DEMAND) { out.over.push(inv); continue; }
-      if (isApproved(inv)) out[pct > HARD_ABOVE ? 'hard' : 'medium'].push(inv);
-      else out.soft.push(inv);
+      if (isApproved(inv)) {
+        if (pct <= HARD_ABOVE) out.medium.push(inv);
+        else if (pct <= state.hardMax) out.hard.push(inv);
+        else out.over.push(inv);
+      } else if (pct <= MAX_DEMAND) out.soft.push(inv);
+      else out.over.push(inv);
     }
     const byDays = (a, b) => num(a.daysSinceFirstPayment) - num(b.daysSinceFirstPayment);
     for (const k of Object.keys(out)) out[k].sort(byDays);
@@ -418,7 +442,13 @@
           <span class="pill">${invoices.length} 张</span>
           <span class="pill">${q.panels} 片 · ${q.inverters} 台</span>
         </div>
-        <div class="rule">${esc(tier.rule)}</div>
+        <div class="rule">${esc(typeof tier.rule === 'function' ? tier.rule() : tier.rule)}</div>
+        ${tier.key === 'hard' ? `<div class="limit">
+          <label for="hardMax">付款上限 ≤</label>
+          <input id="hardMax" data-hardmax type="number" min="50.1" max="${HARD_MAX_LIMIT}" step="0.1" inputmode="decimal" value="${state.hardMax}">
+          <span class="u">%</span>
+          <div class="h ${state.hardMaxNote ? 'warn' : ''}">${esc(state.hardMaxNote || `可调 50.1% 至 ${HARD_MAX_LIMIT}%（一位小数），默认 ${HARD_MAX_DEFAULT}%。填完按确认或点别处即更新。`)}</div>
+        </div>` : ''}
         <div class="tier-bar">
           ${tier.sedaAge ? `<div class="seg" role="radiogroup">
             ${Object.keys(MODES).map(m => `<button type="button" data-mode="${tier.key}|${m}" class="${mode === m ? 'on' : ''}">${MODES[m].label}</button>`).join('')}
@@ -474,12 +504,13 @@
           <div class="tallies" style="margin-top:12px">${tallyHtml('太阳能板', panels, '片')}${tallyHtml('逆变器', inverters, '台')}</div>
         </div>`;
 
-      html += asideHtml('over', '已付超过 75%（不计入）', '付款超过 75% 但尚未结清。按规则不算备货需求，列出供参考。', c.over);
+      html += asideHtml('over', '超过付款上限（不计入）', `SEDA 已批准且付款超过 ${state.hardMax}%，或 SEDA 未批准且付款超过 ${MAX_DEMAND}%，但尚未结清。不算备货需求，列出供参考。`, c.over);
       if (c.unknown.length) html += asideHtml('unknown', '无法判断（不计入）', '没有发票总额，无法计算付款比例。请修正数据。', c.unknown);
       html += asideHtml('settled', '已结清：全额付清（不计入）', '已记录全款日期、余额为 0，或已付款项覆盖总额。视为已安装。', c.settled);
       if (c.deleted.length) html += asideHtml('deleted', '已删除的发票（不计入）', '发票已标记为删除，仅作记录。', c.deleted);
 
       out.innerHTML = html;
+      const nm = $('noteHardMax'); if (nm) nm.textContent = state.hardMax + '%';
       $('dPanels').innerHTML = `${pQty}<small>片</small>`;
       $('dInv').innerHTML = `${iQty}<small>台</small>`;
       $('dock').hidden = false;
@@ -494,7 +525,8 @@
     const sel = el && (el.getAttribute('data-check') ? `[data-check="${el.getAttribute('data-check')}"]`
       : el.getAttribute('data-open') ? `[data-open="${el.getAttribute('data-open')}"]`
       : el.getAttribute('data-all') ? `[data-all="${el.getAttribute('data-all')}"]`
-      : el.getAttribute('data-mode') ? `[data-mode="${el.getAttribute('data-mode')}"]` : null);
+      : el.getAttribute('data-mode') ? `[data-mode="${el.getAttribute('data-mode')}"]`
+      : el.hasAttribute('data-hardmax') ? '[data-hardmax]' : null);
     const before = el ? el.getBoundingClientRect().top : 0;
     render();
     saveState();
@@ -507,6 +539,13 @@
 
   document.addEventListener('change', (e) => {
     const el = e.target;
+    if (el.hasAttribute && el.hasAttribute('data-hardmax')) {
+      const f = fixHardMax(el.value);
+      state.hardMax = f.value;
+      state.hardMaxNote = f.note;
+      renderKeep(el);
+      return;
+    }
     const id = el.getAttribute('data-check');
     if (id) { if (el.checked) state.checked.add(id); else state.checked.delete(id); renderKeep(el); return; }
     const tierKey = el.getAttribute('data-all');
@@ -539,6 +578,9 @@
       if (state.open.has(id)) state.open.delete(id); else state.open.add(id);
       renderKeep(o);
     }
+  });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target && e.target.hasAttribute && e.target.hasAttribute('data-hardmax')) e.target.blur();
   });
   $('dGo').addEventListener('click', () => {
     const t = $('totalCard');

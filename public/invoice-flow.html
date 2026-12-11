@@ -134,6 +134,8 @@
     .money-box.paid .v { color: #047857; }
     .money-box.due .v { color: #B91C1C; }
     .money-box .s { font-size: 10.5px; color: #94A3B8; margin-top: 1px; }
+    .money-box.note .v { color: #64748B; }
+    .money-box .s.warn { color: #B45309; font-weight: 600; line-height: 1.45; }
     .stat { background: #0B1524; color: #fff; border-radius: 16px; padding: 12px 14px; }
     .stat.light { background: rgba(238,242,247,0.85); color: #0B1524; }
     .stat-label { font-size: 11px; color: #94A3B8; font-weight: 700; }
@@ -363,12 +365,14 @@
     }
     return { total, paid, unpaid };
   }
-  function moneyRowHtml(invoices) {
+  function moneyRowHtml(invoices, dueNote) {
     const m = moneyOf(invoices);
     const pct = m.total > 0 ? Math.round(m.paid / m.total * 1000) / 10 : 0;
     return `<div class="money-row">
       <div class="money-box paid"><div class="k">已收款</div><div class="v">${money(m.paid)}</div><div class="s">发票总额 ${money(m.total)} 的 ${pct}%</div></div>
-      <div class="money-box due"><div class="k">未付余额</div><div class="v">${money(m.unpaid)}</div><div class="s">发票总额 − 已收款</div></div>
+      ${dueNote
+        ? `<div class="money-box note"><div class="k">未付余额（仅为记录差额）</div><div class="v">${money(m.unpaid)}</div><div class="s warn">${esc(dueNote)}</div></div>`
+        : `<div class="money-box due"><div class="k">未付余额</div><div class="v">${money(m.unpaid)}</div><div class="s">发票总额 − 已收款</div></div>`}
     </div>`;
   }
   function qtyOf(invoices) {
@@ -492,7 +496,9 @@
     return `
       <div class="card aside">
         <div class="tier-head"><span class="tier-title" style="font-size:15px">${esc(title)}</span><span class="pill">${invoices.length} 张</span></div>
-        ${invoices.length ? moneyRowHtml(invoices) : ''}
+        ${invoices.length ? moneyRowHtml(invoices, key === 'settled'
+          ? '不是欠款：这些发票已标记结清（全款日期或余额 0）。差额多来自旧系统发票只记录了订金，其余付款没有录入。'
+          : null) : ''}
         <div class="rule">${esc(desc)}</div>
         ${invoices.length ? `<button class="toggle" type="button" data-open="list|${key}">${open ? '▾ 收起' : '▸ 展开'} ${invoices.length} 张发票</button>
           ${open ? `<div>${invoices.map(invHtml).join('')}</div>` : ''}` : ''}

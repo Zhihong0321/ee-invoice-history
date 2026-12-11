@@ -1,0 +1,568 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#F6F8FB">
+  <title>发票流程 · 备货需求</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500;700&display=swap" rel="stylesheet">
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-text-size-adjust: 100%; }
+    body {
+      background: linear-gradient(155deg, #F6F8FB 0%, #E7EDF3 45%, #DCE4EC 100%);
+      background-attachment: fixed;
+      color: #0B1524;
+      font-family: 'Inter', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC', system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      min-height: 100vh;
+      padding: 20px 16px calc(110px + env(safe-area-inset-bottom));
+    }
+    .wrap { max-width: 1100px; margin: 0 auto; }
+    h1 { font-size: 22px; font-weight: 800; letter-spacing: -0.01em; }
+    .sub { font-size: 12px; color: #64748B; margin-top: 4px; line-height: 1.6; }
+    .note { font-size: 12px; color: #475569; line-height: 1.7; }
+    .note b { color: #0B1524; }
+    .note ul { margin: 6px 0 0 18px; }
+    .warn-line { font-size: 12px; color: #B45309; margin-top: 8px; }
+
+    .card {
+      background: rgba(255,255,255,0.92);
+      border: 1px solid rgba(255,255,255,0.95);
+      border-radius: 20px;
+      padding: 18px 20px;
+      margin-top: 14px;
+      box-shadow: inset 0 1px 0 rgba(255,255,255,0.95), 0 1px 2px rgba(15,23,42,0.05), 0 18px 36px -26px rgba(15,23,42,0.45);
+    }
+    .card.hard { border-left: 4px solid #DC2626; }
+    .card.medium { border-left: 4px solid #F59E0B; }
+    .card.soft { border-left: 4px solid #3B82F6; }
+    .card.total { border-left: 4px solid #059669; }
+    .card.aside { border-left: 4px solid #94A3B8; }
+
+    .tier-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .tier-title { font-size: 17px; font-weight: 800; }
+    .tier-title .en { font-size: 12px; font-weight: 600; color: #94A3B8; margin-left: 4px; }
+    .pill { font-family: 'JetBrains Mono', monospace; font-size: 11px; font-weight: 700; color: #64748B; background: rgba(241,245,249,0.95); border-radius: 999px; padding: 3px 9px; white-space: nowrap; }
+    .rule { font-size: 12px; color: #64748B; margin-top: 6px; line-height: 1.55; }
+
+    .tier-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; }
+    .seg { display: inline-grid; grid-template-columns: 1fr 1fr; background: #EEF2F7; border-radius: 11px; padding: 3px; gap: 3px; }
+    .seg button {
+      border: none; background: transparent; border-radius: 8px; font: inherit; font-size: 12.5px; font-weight: 600;
+      color: #64748B; cursor: pointer; padding: 8px 12px; min-height: 36px; touch-action: manipulation; white-space: nowrap;
+    }
+    .seg button.on { background: #fff; color: #0B1524; box-shadow: 0 1px 3px rgba(15,23,42,0.12); }
+    .check-all { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #334155; cursor: pointer; min-height: 36px; user-select: none; }
+
+    input[type=checkbox] { width: 20px; height: 20px; accent-color: #059669; flex-shrink: 0; cursor: pointer; }
+
+    .groups { margin-top: 10px; border-radius: 14px; overflow: hidden; background: rgba(238,242,247,0.6); }
+    .grp { border-bottom: 1px solid rgba(255,255,255,0.95); }
+    .grp:last-child { border-bottom: none; }
+    .grp.on { background: rgba(209,250,229,0.45); }
+    .grp-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; min-height: 52px; }
+    .grp-row label { display: flex; align-items: center; gap: 10px; flex: 1; min-width: 0; cursor: pointer; }
+    .grp-name { font-size: 14px; font-weight: 700; white-space: nowrap; }
+    .grp-n { font-size: 11px; color: #94A3B8; white-space: nowrap; }
+    .grp-qty { display: flex; gap: 12px; font-family: 'JetBrains Mono', monospace; font-size: 13px; font-weight: 700; margin-left: auto; white-space: nowrap; }
+    .grp-qty small { font-size: 10.5px; font-weight: 500; color: #94A3B8; margin-left: 2px; }
+    .grp-open {
+      border: none; background: rgba(255,255,255,0.85); border-radius: 9px; width: 36px; height: 36px; flex-shrink: 0;
+      font-size: 13px; color: #64748B; cursor: pointer; touch-action: manipulation;
+    }
+    .grp-body { padding: 4px 12px 14px; }
+    .grp.empty .grp-name, .grp.empty .grp-qty { color: #CBD5E1; }
+
+    .tallies { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 10px; margin-top: 8px; }
+    .tally { background: rgba(255,255,255,0.85); border-radius: 12px; padding: 10px 12px; }
+    .tally-head { display: flex; justify-content: space-between; gap: 8px; font-size: 12px; font-weight: 700; color: #64748B; margin-bottom: 4px; }
+    .tally-total { font-family: 'JetBrains Mono', monospace; font-size: 14px; color: #0B1524; }
+    .row { display: flex; align-items: center; gap: 10px; padding: 7px 0; border-bottom: 1px solid rgba(238,242,247,0.95); font-size: 13px; }
+    .row:last-child { border-bottom: none; }
+    .row-model { flex: 1; min-width: 0; color: #334155; line-height: 1.35; overflow-wrap: anywhere; }
+    .row-inv { font-size: 11px; color: #94A3B8; flex-shrink: 0; }
+    .row-qty { font-family: 'JetBrains Mono', monospace; font-weight: 700; font-size: 15px; flex-shrink: 0; min-width: 36px; text-align: right; }
+
+    .inv { display: flex; align-items: flex-start; gap: 10px; padding: 11px 0; border-bottom: 1px solid rgba(226,232,240,0.8); }
+    .inv:last-child { border-bottom: none; }
+    .inv-main { flex: 1; min-width: 0; }
+    .inv-title { font-size: 13.5px; font-weight: 600; display: flex; align-items: center; gap: 6px 8px; flex-wrap: wrap; }
+    .inv-no { font-family: 'JetBrains Mono', monospace; color: #64748B; font-weight: 500; font-size: 12px; }
+    .inv-name { overflow-wrap: anywhere; }
+    .inv-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+    .inv-sub { font-size: 12px; color: #64748B; margin-top: 6px; line-height: 1.55; }
+    .inv-sub b { color: #0B1524; }
+    .inv-parts { margin-top: 7px; display: flex; flex-wrap: wrap; gap: 6px; }
+    .part { background: rgba(238,242,247,0.95); border-radius: 8px; padding: 4px 8px; font-size: 11.5px; color: #475569; line-height: 1.35; overflow-wrap: anywhere; }
+    .inv-money { text-align: right; flex-shrink: 0; font-family: 'JetBrains Mono', monospace; }
+    .pct { font-size: 16px; font-weight: 700; }
+    .pct.low { color: #B45309; }
+    .pct.high { color: #047857; }
+    .amt { font-size: 11px; color: #94A3B8; margin-top: 3px; white-space: nowrap; }
+    .tag { font-size: 11px; font-weight: 700; border-radius: 999px; padding: 3px 9px; background: rgba(241,245,249,0.95); color: #64748B; }
+    .tag.approved { background: rgba(209,250,229,0.95); color: #047857; }
+    .tag.pending { background: rgba(254,243,199,0.95); color: #B45309; }
+
+    .toggle {
+      display: block; width: 100%; margin-top: 12px; min-height: 44px; padding: 0 14px;
+      font: inherit; font-size: 13px; font-weight: 600; color: #334155;
+      background: rgba(238,242,247,0.85); border: none; border-radius: 12px; cursor: pointer; touch-action: manipulation;
+    }
+    .invoices[hidden] { display: none; }
+
+    .total-picked { font-size: 12px; color: #64748B; margin-top: 6px; line-height: 1.6; }
+    .stat-strip { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; margin-top: 12px; }
+    .stat { background: #0B1524; color: #fff; border-radius: 16px; padding: 12px 14px; }
+    .stat.light { background: rgba(238,242,247,0.85); color: #0B1524; }
+    .stat-label { font-size: 11px; color: #94A3B8; font-weight: 700; }
+    .stat-value { font-family: 'JetBrains Mono', monospace; font-size: 24px; font-weight: 700; margin-top: 4px; }
+    .stat-value small { font-size: 12px; color: #94A3B8; font-weight: 500; margin-left: 2px; }
+
+    /* Running total pinned to the bottom so it stays in view while ticking boxes. */
+    .dock {
+      position: fixed; left: 0; right: 0; bottom: 0; z-index: 30;
+      padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+      background: rgba(11,21,36,0.94); color: #fff;
+      backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(12px);
+    }
+    .dock-in { max-width: 1100px; margin: 0 auto; display: flex; align-items: center; gap: 14px; }
+    .dock-lbl { font-size: 11px; color: #94A3B8; font-weight: 700; }
+    .dock-val { font-family: 'JetBrains Mono', monospace; font-size: 19px; font-weight: 700; }
+    .dock-val small { font-size: 11px; color: #94A3B8; margin-left: 2px; font-weight: 500; }
+    .dock-go { margin-left: auto; border: none; background: #059669; color: #fff; font: inherit; font-size: 13px; font-weight: 700; border-radius: 11px; padding: 0 14px; min-height: 40px; cursor: pointer; white-space: nowrap; }
+
+    .msg { padding: 28px 8px; text-align: center; color: #64748B; font-size: 14px; line-height: 1.6; }
+    .msg.err { color: #B91C1C; }
+
+    @media (max-width: 560px) {
+      body { padding: 14px 10px calc(100px + env(safe-area-inset-bottom)); }
+      h1 { font-size: 19px; }
+      .card { padding: 14px; border-radius: 18px; margin-top: 10px; }
+      .tier-title { font-size: 16px; }
+      .grp-row { padding: 9px 10px; gap: 8px; }
+      .grp-row label { flex-wrap: wrap; row-gap: 2px; gap: 4px 8px; }
+      .grp-qty { gap: 10px; font-size: 12.5px; }
+      .stat-strip { gap: 8px; }
+      .stat { padding: 10px; border-radius: 14px; }
+      .stat-value { font-size: 19px; }
+      .tallies { grid-template-columns: 1fr; }
+      .dock { padding: 9px 12px calc(9px + env(safe-area-inset-bottom)); }
+      .dock-in { gap: 12px; }
+      .dock-val { font-size: 17px; }
+      .seg button { padding: 7px 10px; font-size: 12px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>发票流程 · 备货需求</h1>
+    <div class="sub" id="asOf">正在加载…</div>
+
+    <div class="card">
+      <div class="note">
+        系统目前还没有记录<b>安装状态</b>（排程刚上线，尚未完全打通），所以本页按以下方式<b>推测</b>备货需求：
+        <ul>
+          <li>付款 100% + SEDA 已批准 = 已安装完毕（已结清的发票不计入）。</li>
+          <li>备货需求 = 付款 <b>75% 或以下</b>的所有发票。</li>
+          <li><b>硬需求</b>（较紧急）：付款 &gt; 50% 且 SEDA 已批准。</li>
+          <li><b>中需求</b>：付款 50% 或以下且 SEDA 已批准。</li>
+          <li><b>软需求</b>：SEDA 未批准。</li>
+        </ul>
+        勾选需要的分组，页面底部会合计总备货需求。
+      </div>
+      <div id="warnings"></div>
+    </div>
+
+    <div id="out"><div class="msg">正在加载发票…</div></div>
+  </div>
+
+  <div class="dock" id="dock" hidden>
+    <div class="dock-in">
+      <div><div class="dock-lbl">已勾选 · 太阳能板</div><div class="dock-val" id="dPanels">0<small>片</small></div></div>
+      <div><div class="dock-lbl">逆变器</div><div class="dock-val" id="dInv">0<small>台</small></div></div>
+      <button class="dock-go" id="dGo" type="button">查看合计 ↓</button>
+    </div>
+  </div>
+
+<script>
+  'use strict';
+
+  /* ---- Rules (see the note at the top of the page) ----
+     Deleted / settled invoices are out first. Then:
+       no invoice total          -> "cannot judge" list
+       paid > 75%                -> "over 75%" list (not demand)
+       SEDA approved, paid > 50% -> hard
+       SEDA approved, paid <= 50%-> medium
+       SEDA not approved         -> soft
+     Every invoice lands in exactly one place; nothing is dropped. */
+  const MAX_DEMAND = 75;
+  const HARD_ABOVE = 50;
+
+  const TIERS = [
+    { key: 'hard', name: '硬需求', en: 'Hard', rule: '付款 > 50% 至 75%，且 SEDA 已批准。较紧急。', sedaAge: true },
+    { key: 'medium', name: '中需求', en: 'Medium', rule: '付款 50% 或以下，且 SEDA 已批准。', sedaAge: true },
+    { key: 'soft', name: '软需求', en: 'Soft', rule: '付款 75% 或以下，且 SEDA 未批准。', sedaAge: false }
+  ];
+  const BUCKETS = [
+    { key: '14', label: '0–14 天', max: 14 },
+    { key: '28', label: '15–28 天', max: 28 },
+    { key: '42', label: '29–42 天', max: 42 },
+    { key: '56', label: '43–56 天', max: 56 },
+    { key: 'over', label: '56 天以上', max: Infinity },
+    { key: 'none', label: '无日期', max: null }
+  ];
+  const MODES = {
+    pay: { label: '按首次付款天数', field: 'daysSinceFirstPayment', none: '无首次付款日期' },
+    seda: { label: '按 SEDA 批准天数', field: 'daysSinceSedaApproved', none: '无批准日期记录' }
+  };
+
+  const SEDA_APPROVED = new Set(['approved', 'approved by seda']);
+  const SEDA_PENDING = new Set(['', 'pending', 'submitted', 'submission']);
+  const SEDA_ZH = { 'approved': '已批准', 'approved by seda': '已批准', 'pending': '待处理', 'submitted': '已提交', 'submission': '已提交', 'rejected': '已拒绝', 'cancelled': '已取消' };
+  const SETTLED_ZH = {
+    'full payment date recorded': '已记录全款日期',
+    'payments cover the total': '已付款项覆盖总额',
+    'invoice balance due is 0': '发票余额为 0'
+  };
+
+  const STORE_KEY = 'invoiceFlow.v2';
+  let INVOICES = [];
+  let BUCKETED = null;
+  /* State: which grouping each tier shows, which groups are ticked, which are open. */
+  const state = loadState();
+
+  const $ = (id) => document.getElementById(id);
+  function esc(v) {
+    return String(v === null || v === undefined ? '' : v)
+      .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  }
+  function num(v) { const n = Number(v); return Number.isFinite(n) ? n : 0; }
+  function money(v) { return 'RM ' + num(v).toLocaleString('en-MY', { maximumFractionDigits: 0 }); }
+  function dateStr(v) {
+    if (!v) return '—';
+    const d = new Date(v);
+    return isNaN(d) ? '—' : d.toLocaleDateString('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric' });
+  }
+  function list(v) { return Array.isArray(v) ? v : []; }
+  function isApproved(inv) { return SEDA_APPROVED.has(String(inv && inv.sedaStatus || '').trim().toLowerCase()); }
+  function hasNum(v) { return v !== null && v !== undefined && v !== '' && Number.isFinite(Number(v)); }
+
+  function loadState() {
+    const base = { mode: { hard: 'pay', medium: 'pay', soft: 'pay' }, checked: [], open: [] };
+    try {
+      const saved = JSON.parse(localStorage.getItem(STORE_KEY) || 'null');
+      if (saved && typeof saved === 'object') {
+        if (saved.mode) for (const t of TIERS) if (saved.mode[t.key] === 'seda' && t.sedaAge) base.mode[t.key] = 'seda';
+        if (Array.isArray(saved.checked)) base.checked = saved.checked.filter(x => typeof x === 'string');
+        return { mode: base.mode, checked: new Set(base.checked), open: new Set() };
+      }
+    } catch (_) { /* bad saved state: start fresh */ }
+    // First visit: hard demand ticked, since it is the urgent one.
+    return { mode: base.mode, checked: new Set(BUCKETS.map(b => `hard|pay|${b.key}`)), open: new Set() };
+  }
+  function saveState() {
+    try { localStorage.setItem(STORE_KEY, JSON.stringify({ mode: state.mode, checked: Array.from(state.checked) })); } catch (_) {}
+  }
+
+  function bucketOf(days) {
+    if (!hasNum(days)) return 'none';
+    const d = num(days);
+    for (const b of BUCKETS) if (b.max !== null && d <= b.max) return b.key;
+    return 'over';
+  }
+
+  function classify() {
+    const out = { hard: [], medium: [], soft: [], over: [], unknown: [], settled: [], deleted: [] };
+    for (const inv of INVOICES) {
+      if (!inv) continue;
+      if (inv.deleted) { out.deleted.push(inv); continue; }
+      if (inv.settledReason) { out.settled.push(inv); continue; }
+      if (!hasNum(inv.paidPct)) { out.unknown.push(inv); continue; }
+      const pct = num(inv.paidPct);
+      if (pct > MAX_DEMAND) { out.over.push(inv); continue; }
+      if (isApproved(inv)) out[pct > HARD_ABOVE ? 'hard' : 'medium'].push(inv);
+      else out.soft.push(inv);
+    }
+    const byDays = (a, b) => num(a.daysSinceFirstPayment) - num(b.daysSinceFirstPayment);
+    for (const k of Object.keys(out)) out[k].sort(byDays);
+    return out;
+  }
+
+  function groupsFor(tierKey, invoices) {
+    const mode = state.mode[tierKey];
+    const field = MODES[mode].field;
+    const map = new Map(BUCKETS.map(b => [b.key, []]));
+    for (const inv of invoices) map.get(bucketOf(inv[field])).push(inv);
+    return BUCKETS.map(b => ({
+      id: `${tierKey}|${mode}|${b.key}`,
+      bucket: b,
+      label: b.key === 'none' ? MODES[mode].none : b.label,
+      invoices: map.get(b.key)
+    })).filter(g => g.bucket.key !== 'none' || g.invoices.length);
+  }
+
+  function tally(invoices, key) {
+    const m = new Map();
+    for (const inv of invoices) {
+      for (const p of list(inv[key])) {
+        const model = (p && p.model) || '（未知型号）';
+        const acc = m.get(model) || { model, qty: 0, invoices: 0 };
+        acc.qty += num(p && p.qty);
+        acc.invoices += 1;
+        m.set(model, acc);
+      }
+    }
+    return Array.from(m.values()).sort((a, c) => c.qty - a.qty || a.model.localeCompare(c.model));
+  }
+  const sumQty = (rows) => rows.reduce((s, r) => s + r.qty, 0);
+  function qtyOf(invoices) {
+    let panels = 0, inverters = 0;
+    for (const inv of invoices) {
+      for (const p of list(inv.panels)) panels += num(p && p.qty);
+      for (const v of list(inv.inverters)) inverters += num(v && v.qty);
+    }
+    return { panels, inverters };
+  }
+
+  function tallyHtml(label, rows, unit) {
+    const body = rows.length
+      ? rows.map(r => `<div class="row"><span class="row-model">${esc(r.model)}</span><span class="row-inv">${r.invoices} 张</span><span class="row-qty">${r.qty}</span></div>`).join('')
+      : '<div class="row"><span class="row-model">—</span></div>';
+    return `<div class="tally"><div class="tally-head"><span>${esc(label)}</span><span class="tally-total">${sumQty(rows)} ${esc(unit)}</span></div>${body}</div>`;
+  }
+
+  function sedaTag(status) {
+    const key = String(status || '').trim().toLowerCase();
+    const cls = SEDA_APPROVED.has(key) ? 'approved' : SEDA_PENDING.has(key) ? 'pending' : '';
+    const text = !status ? '未注册' : (SEDA_ZH[key] || status);
+    return `<span class="tag ${cls}">SEDA ${esc(text)}</span>`;
+  }
+
+  function invHtml(inv) {
+    const pct = hasNum(inv.paidPct) ? num(inv.paidPct) : null;
+    const pctCls = pct === null ? '' : pct <= HARD_ABOVE ? 'low' : 'high';
+    const settled = inv.settledReason ? (SETTLED_ZH[inv.settledReason] || inv.settledReason) : '';
+    const flag = inv.deleted ? '<span class="tag">已删除</span>'
+      : settled ? `<span class="tag approved">已结清 · ${esc(settled)}</span>`
+      : pct === null ? '<span class="tag pending">没有发票总额，无法计算付款比例</span>' : '';
+    const parts = [
+      ...list(inv.panels).map(p => `<span class="part">☀ ${esc(p && p.model)} × ${num(p && p.qty)}</span>`),
+      ...list(inv.inverters).map(v => `<span class="part">⚡ ${esc(v && v.model)} × ${num(v && v.qty)}</span>`)
+    ];
+    const payDays = hasNum(inv.daysSinceFirstPayment) ? ` · <b>${num(inv.daysSinceFirstPayment)} 天前</b>` : '';
+    const sedaLine = inv.sedaApprovedAt
+      ? `<br>SEDA 批准 ${dateStr(inv.sedaApprovedAt)}${hasNum(inv.daysSinceSedaApproved) ? ` · <b>${num(inv.daysSinceSedaApproved)} 天前</b>` : ''}`
+      : (isApproved(inv) ? '<br>SEDA 批准日期：没有记录' : '');
+    return `
+      <div class="inv">
+        <div class="inv-main">
+          <div class="inv-title">
+            <span class="inv-no">${esc(inv.invoiceNumber || '#' + inv.id)}</span>
+            <span class="inv-name">${esc(inv.customerName || '未知客户')}</span>
+          </div>
+          <div class="inv-tags">${sedaTag(inv.sedaStatus)}${flag}</div>
+          <div class="inv-sub">
+            首次付款 ${dateStr(inv.firstPaymentDate)}${payDays} · 共 ${inv.paymentCount || 0} 笔付款${sedaLine}<br>
+            ${inv.packageName ? esc(inv.packageName) : '未关联配套方案'}
+          </div>
+          <div class="inv-parts">${parts.length ? parts.join('') : '<span class="part">此配套方案没有太阳能板 / 逆变器</span>'}</div>
+        </div>
+        <div class="inv-money">
+          <div class="pct ${pctCls}">${pct === null ? '—' : pct + '%'}</div>
+          <div class="amt">${money(inv.paid)}</div>
+          <div class="amt">/ ${money(inv.totalAmount)}</div>
+        </div>
+      </div>`;
+  }
+
+  function groupHtml(g) {
+    const on = state.checked.has(g.id);
+    const open = state.open.has(g.id);
+    const q = qtyOf(g.invoices);
+    const n = g.invoices.length;
+    return `
+      <div class="grp ${on ? 'on' : ''} ${n ? '' : 'empty'}">
+        <div class="grp-row">
+          <label>
+            <input type="checkbox" data-check="${esc(g.id)}" ${on ? 'checked' : ''}>
+            <span class="grp-name">${esc(g.label)}</span>
+            <span class="grp-n">${n} 张</span>
+          </label>
+          <span class="grp-qty"><span>${q.panels}<small>片</small></span><span>${q.inverters}<small>台</small></span></span>
+          ${n ? `<button class="grp-open" type="button" data-open="${esc(g.id)}" aria-label="${open ? '收起' : '展开'}">${open ? '▾' : '▸'}</button>` : '<span style="width:36px"></span>'}
+        </div>
+        ${open && n ? `<div class="grp-body">
+          <div class="tallies">${tallyHtml('太阳能板', tally(g.invoices, 'panels'), '片')}${tallyHtml('逆变器', tally(g.invoices, 'inverters'), '台')}</div>
+          ${g.invoices.map(invHtml).join('')}
+        </div>` : ''}
+      </div>`;
+  }
+
+  function tierHtml(tier, invoices) {
+    const groups = groupsFor(tier.key, invoices);
+    const q = qtyOf(invoices);
+    const allOn = groups.length && groups.every(g => state.checked.has(g.id));
+    const mode = state.mode[tier.key];
+    return {
+      groups,
+      html: `
+      <div class="card ${tier.key}">
+        <div class="tier-head">
+          <span class="tier-title">${tier.name}<span class="en">${tier.en}</span></span>
+          <span class="pill">${invoices.length} 张</span>
+          <span class="pill">${q.panels} 片 · ${q.inverters} 台</span>
+        </div>
+        <div class="rule">${esc(tier.rule)}</div>
+        <div class="tier-bar">
+          ${tier.sedaAge ? `<div class="seg" role="radiogroup">
+            ${Object.keys(MODES).map(m => `<button type="button" data-mode="${tier.key}|${m}" class="${mode === m ? 'on' : ''}">${MODES[m].label}</button>`).join('')}
+          </div>` : `<span class="rule" style="margin:0">${MODES.pay.label}</span>`}
+          <label class="check-all"><input type="checkbox" data-all="${tier.key}" ${allOn ? 'checked' : ''}> 全选</label>
+        </div>
+        <div class="groups">${groups.map(groupHtml).join('')}</div>
+      </div>`
+    };
+  }
+
+  function asideHtml(key, title, desc, invoices) {
+    const open = state.open.has('list|' + key);
+    return `
+      <div class="card aside">
+        <div class="tier-head"><span class="tier-title" style="font-size:15px">${esc(title)}</span><span class="pill">${invoices.length} 张</span></div>
+        <div class="rule">${esc(desc)}</div>
+        ${invoices.length ? `<button class="toggle" type="button" data-open="list|${key}">${open ? '▾ 收起' : '▸ 展开'} ${invoices.length} 张发票</button>
+          ${open ? `<div>${invoices.map(invHtml).join('')}</div>` : ''}` : ''}
+      </div>`;
+  }
+
+  function render() {
+    const out = $('out');
+    try {
+      const c = classify();
+      let html = '';
+      const picked = [];
+      const pickedLabels = [];
+      for (const tier of TIERS) {
+        const t = tierHtml(tier, c[tier.key]);
+        html += t.html;
+        for (const g of t.groups) {
+          if (state.checked.has(g.id)) {
+            picked.push(...g.invoices);
+            pickedLabels.push(`${tier.name} ${g.label}`);
+          }
+        }
+      }
+
+      const panels = tally(picked, 'panels');
+      const inverters = tally(picked, 'inverters');
+      const pQty = sumQty(panels), iQty = sumQty(inverters);
+      html += `
+        <div class="card total" id="totalCard">
+          <div class="tier-head"><span class="tier-title">总备货需求</span><span class="pill">${picked.length} 张发票</span></div>
+          <div class="total-picked">${pickedLabels.length ? '已勾选：' + pickedLabels.map(esc).join('、') : '还没有勾选任何分组。'}</div>
+          <div class="stat-strip">
+            <div class="stat"><div class="stat-label">太阳能板</div><div class="stat-value">${pQty}<small>片</small></div></div>
+            <div class="stat"><div class="stat-label">逆变器</div><div class="stat-value">${iQty}<small>台</small></div></div>
+            <div class="stat light"><div class="stat-label">已收款</div><div class="stat-value" style="font-size:16px">${money(picked.reduce((s, i) => s + num(i.paid), 0))}</div></div>
+          </div>
+          <div class="tallies" style="margin-top:12px">${tallyHtml('太阳能板', panels, '片')}${tallyHtml('逆变器', inverters, '台')}</div>
+        </div>`;
+
+      html += asideHtml('over', '已付超过 75%（不计入）', '付款超过 75% 但尚未结清。按规则不算备货需求，列出供参考。', c.over);
+      if (c.unknown.length) html += asideHtml('unknown', '无法判断（不计入）', '没有发票总额，无法计算付款比例。请修正数据。', c.unknown);
+      html += asideHtml('settled', '已结清：全额付清（不计入）', '已记录全款日期、余额为 0，或已付款项覆盖总额。视为已安装。', c.settled);
+      if (c.deleted.length) html += asideHtml('deleted', '已删除的发票（不计入）', '发票已标记为删除，仅作记录。', c.deleted);
+
+      out.innerHTML = html;
+      $('dPanels').innerHTML = `${pQty}<small>片</small>`;
+      $('dInv').innerHTML = `${iQty}<small>台</small>`;
+      $('dock').hidden = false;
+    } catch (err) {
+      console.error('[invoice-flow] render problem:', err);
+      out.innerHTML = `<div class="card"><div class="msg err">无法生成汇总：${esc(err && err.message)}</div></div>`;
+    }
+  }
+
+  /* Re-render without the page jumping: keep the clicked control's position. */
+  function renderKeep(el) {
+    const sel = el && (el.getAttribute('data-check') ? `[data-check="${el.getAttribute('data-check')}"]`
+      : el.getAttribute('data-open') ? `[data-open="${el.getAttribute('data-open')}"]`
+      : el.getAttribute('data-all') ? `[data-all="${el.getAttribute('data-all')}"]`
+      : el.getAttribute('data-mode') ? `[data-mode="${el.getAttribute('data-mode')}"]` : null);
+    const before = el ? el.getBoundingClientRect().top : 0;
+    render();
+    saveState();
+    if (!sel) return;
+    try {
+      const again = document.querySelector(sel);
+      if (again) window.scrollBy(0, again.getBoundingClientRect().top - before);
+    } catch (_) {}
+  }
+
+  document.addEventListener('change', (e) => {
+    const el = e.target;
+    const id = el.getAttribute('data-check');
+    if (id) { if (el.checked) state.checked.add(id); else state.checked.delete(id); renderKeep(el); return; }
+    const tierKey = el.getAttribute('data-all');
+    if (tierKey) {
+      const mode = state.mode[tierKey];
+      for (const b of BUCKETS) {
+        const gid = `${tierKey}|${mode}|${b.key}`;
+        if (el.checked) state.checked.add(gid); else state.checked.delete(gid);
+      }
+      renderKeep(el);
+    }
+  });
+  document.addEventListener('click', (e) => {
+    const m = e.target.closest('[data-mode]');
+    if (m) {
+      const [tierKey, mode] = m.getAttribute('data-mode').split('|');
+      const prev = state.mode[tierKey];
+      if (MODES[mode] && mode !== prev) {
+        // A tier that was fully ticked stays fully ticked in the new grouping.
+        const wasAll = BUCKETS.filter(b => b.key !== 'none').every(b => state.checked.has(`${tierKey}|${prev}|${b.key}`));
+        state.mode[tierKey] = mode;
+        if (wasAll) for (const b of BUCKETS) state.checked.add(`${tierKey}|${mode}|${b.key}`);
+      }
+      renderKeep(m);
+      return;
+    }
+    const o = e.target.closest('[data-open]');
+    if (o) {
+      const id = o.getAttribute('data-open');
+      if (state.open.has(id)) state.open.delete(id); else state.open.add(id);
+      renderKeep(o);
+    }
+  });
+  $('dGo').addEventListener('click', () => {
+    const t = $('totalCard');
+    if (t) t.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  });
+
+  async function load() {
+    try {
+      const res = await fetch('/api/invoice-flow');
+      const payload = await res.json();
+      if (!payload || !payload.ok) throw new Error((payload && payload.error) || `HTTP ${res.status}`);
+      const data = payload.data || {};
+      INVOICES = Array.isArray(data.invoices) ? data.invoices : [];
+      const unlinked = num(data.unlinkedPackages);
+      const asOf = data.generatedAt ? new Date(data.generatedAt).toLocaleString('zh-CN', { year: 'numeric', month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
+      $('asOf').textContent = `实时：${INVOICES.length} 张已收款发票${asOf ? ' · 更新于 ' + asOf : ''}${unlinked ? ` · ${unlinked} 张未关联配套方案` : ''}。`;
+      const warnings = list(data.warnings);
+      $('warnings').innerHTML = warnings.map(w => `<div class="warn-line">⚠ ${esc(w)}</div>`).join('');
+      render();
+    } catch (err) {
+      console.error('[invoice-flow] load failed:', err);
+      $('asOf').textContent = '';
+      $('out').innerHTML = `<div class="card"><div class="msg err">无法加载发票：${esc(err && err.message)}。请刷新重试。</div></div>`;
+    }
+  }
+  load();
+</script>
+</body>
+</html>

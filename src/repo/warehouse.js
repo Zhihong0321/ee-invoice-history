@@ -107,12 +107,14 @@ async function loadInvoiceRows() {
                sr.system_size,
                pay.paid,
                pay.payment_count,
+               pay.first_payment_date,
                pay.last_payment_date
           FROM invoice i
           JOIN (
                 SELECT linked_invoice,
                        sum(amount)       AS paid,
                        count(*)          AS payment_count,
+                       min(payment_date) AS first_payment_date,
                        max(payment_date) AS last_payment_date
                   FROM payment
                  WHERE linked_invoice IS NOT NULL
@@ -250,12 +252,25 @@ function buildGroup(key, title, description, invoices) {
     };
 }
 
-/** Live snapshot — every invoice with a payment, grouped and tallied. */
-async function loadWarehouse() {
+/** Whole days from `value` to now; null when the date is missing or bad. */
+function daysSince(value, now) {
+    if (!value) return null;
+    const t = new Date(value).getTime();
+    if (!Number.isFinite(t)) return null;
+    return Math.max(0, Math.floor((now - t) / 86400000));
+}
+
+/**
+ * Every invoice that carries a payment, traced to its package's panels and
+ * inverters, with settled / deleted flags. Shared by Stock Demand and the
+ * Invoice Flow page. `_pct` is the raw paid fraction (null = unknown).
+ */
+async function loadTracedInvoices() {
     const rows = await loadInvoiceRows();
     const packageIds = Array.from(new Set(rows.map((r) => trimOrNull(r.linked_package)).filter(Boolean)));
     const packages = await loadPackages(packageIds);
 
+    const now = Date.now();
     let unlinkedPackages = 0;
     const invoices = rows.map((row) => {
         const pkg = packages.get(trimOrNull(row.linked_package)) || null;
@@ -287,6 +302,8 @@ async function loadWarehouse() {
             paid,
             paidPct: pct === null ? null : Math.round(pct * 1000) / 10,
             paymentCount: Number(row.payment_count) || 0,
+            firstPaymentDate: row.first_payment_date || null,
+            daysSinceFirstPayment: daysSince(row.first_payment_date, now),
             lastPaymentDate: row.last_payment_date,
             sedaStatus: status,
             sedaBucket: sedaBucket(status),
@@ -304,6 +321,38 @@ async function loadWarehouse() {
             _pct: pct,
         };
     });
+
+    return { invoices, unlinkedPackages };
+}
+
+/**
+ * First time each invoice's SEDA status was set to "Approved…", from the
+ * audit log (seda_registration has no approved-date column). Returns
+ * Map(invoice id -> ISO time). Invoices approved before the log existed,
+ * or keyed in without a log row, are simply absent from the map.
+ */
+async function loadSedaApprovedDates() {
+    const { rows } = await pool.query(`
+        SELECT a.invoice_id, min(a.edited_at) AS approved_at
+          FROM invoice_audit_log a,
+               LATERAL jsonb_array_elements(a.changes) c
+         WHERE a.entity_type = 'seda'
+           AND lower(c->>'field') = 'seda_status'
+           AND (c->>'after') ILIKE 'approved%'
+         GROUP BY a.invoice_id
+    `);
+    const map = new Map();
+    for (const row of rows) {
+        if (row.invoice_id !== null && row.invoice_id !== undefined && row.approved_at) {
+            map.set(String(row.invoice_id), row.approved_at);
+        }
+    }
+    return map;
+}
+
+/** Live snapshot — every invoice with a payment, grouped and tallied. */
+async function loadWarehouse() {
+    const { invoices, unlinkedPackages } = await loadTracedInvoices();
 
     const group1 = [];
     const group2 = [];
@@ -367,4 +416,4 @@ async function loadWarehouse() {
     };
 }
 
-module.exports = { loadWarehouse };
+module.exports = { loadWarehouse, loadTracedInvoices, loadSedaApprovedDates, buildGroup, daysSince };

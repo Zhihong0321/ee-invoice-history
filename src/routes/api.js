@@ -33,7 +33,7 @@ const { loadAdminActivity, loadAdminSummary, loadAdminActorMaps } = require('../
 const { loadProjectAttachments, loadProjectAttachmentSummary } = require('../repo/projectAttachments');
 const { loadAiActivity, loadAiActivitySummary, loadSolarPresentationActivity, loadReferralActivity } = require('../repo/aiActivity');
 const { loadAiRouterLogs, loadAiRouterSummary } = require('../repo/aiRouterLogs');
-const { loadWarehouse } = require('../repo/warehouse');
+const { loadWarehouse, loadTracedInvoices, loadSedaApprovedDates, daysSince } = require('../repo/warehouse');
 const { loadSalesAgentPaymentCycle } = require('../repo/salesAgentPaymentCycle');
 const { loadOverview } = require('../repo/overview');
 
@@ -684,6 +684,43 @@ router.get('/warehouse', async (req, res) => {
         res.json({ ok: true, data });
     } catch (err) {
         console.error('[api] /warehouse failed:', err.message);
+        res.status(500).json({ ok: false, error: err.message });
+    }
+});
+
+/**
+ * GET /api/invoice-flow
+ * Every invoice that carries a payment, traced to its panels and inverters,
+ * with days since its first payment and days since SEDA was approved (from
+ * the audit log). The /invoice-flow page sorts these into demand tiers and
+ * age groups in the browser.
+ *
+ * If the SEDA approved-date lookup fails, the invoices are still returned,
+ * with no approved dates and a `warnings` entry saying why.
+ *
+ * Returns: 200 { ok: true, data: { generatedAt, unlinkedPackages, warnings, invoices } }
+ */
+router.get('/invoice-flow', async (req, res) => {
+    try {
+        const { invoices, unlinkedPackages } = await loadTracedInvoices();
+        const warnings = [];
+        let approvedDates = new Map();
+        try {
+            approvedDates = await loadSedaApprovedDates();
+        } catch (err) {
+            console.error('[api] /invoice-flow SEDA approved dates failed:', err.message);
+            warnings.push(`SEDA approved dates could not be loaded: ${err.message}`);
+        }
+        const now = Date.now();
+        for (const inv of invoices) {
+            delete inv._pct;
+            const at = approvedDates.get(String(inv.id)) || null;
+            inv.sedaApprovedAt = at;
+            inv.daysSinceSedaApproved = daysSince(at, now);
+        }
+        res.json({ ok: true, data: { generatedAt: new Date().toISOString(), unlinkedPackages, warnings, invoices } });
+    } catch (err) {
+        console.error('[api] /invoice-flow failed:', err.message);
         res.status(500).json({ ok: false, error: err.message });
     }
 });

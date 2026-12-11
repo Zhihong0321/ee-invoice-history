@@ -24,6 +24,10 @@ const { pool } = require('../db');
  * between their earliest and latest deposit date, so a bursty agent (10
  * deposits in one week) reads differently from a steady one (10 deposits
  * spread over 10 weeks) even though both have caseCount = 10.
+ *
+ * "user".access_level is a text[] of free-form role/access tags (e.g.
+ * ["sales","blocked"]) — any agent carrying a tag that contains "blocked"
+ * is excluded entirely, cases and all, not just hidden from the board.
  */
 const PAYMENT_CROSS_RATIO = 0.59;
 
@@ -93,6 +97,10 @@ async function loadCaseRows() {
           FROM invoice i
           JOIN milestones m ON m.invoice_id = i.id
           LEFT JOIN "user" u ON u.bubble_id = i.linked_agent
+         WHERE NOT EXISTS (
+                 SELECT 1 FROM unnest(COALESCE(u.access_level, '{}'::text[])) AS tag
+                  WHERE tag ILIKE '%blocked%'
+               )
          ORDER BY i.total_amount DESC NULLS LAST
     `);
     return rows;
